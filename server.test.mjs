@@ -40,9 +40,9 @@ test('discovers tools and reads all four Garmin datasets with one token', async 
   assert.ok(discovery.result.supportedVersions.includes('2026-07-28'));
   assert.equal((await rpc('notifications/initialized', {}, { id: false })).status, 202);
   const listed = await (await rpc('tools/list')).json();
-  assert.equal(listed.result.tools.length, 4);
+  assert.equal(listed.result.tools.length, 6);
   assert.ok(listed.result.tools.every(tool => tool.annotations.readOnlyHint));
-  const results = await Promise.all(listed.result.tools.map(async ({ name }) => {
+  const results = await Promise.all(listed.result.tools.filter(tool => !['garmin_activity_details', 'garmin_activity_history'].includes(tool.name)).map(async ({ name }) => {
     const response = await rpc('tools/call', { name, arguments: dateRange });
     const { result } = await response.json();
     assert.equal(result.isError, undefined);

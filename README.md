@@ -6,19 +6,21 @@ later and has no third-party runtime dependencies.
 | Tool | Data |
 | --- | --- |
 | `garmin_activities` | Recent activity summaries with distance, duration, elevation, speed and heart rate when available. Supports pagination and optional dates. |
+| `garmin_activity_details` | Activity metrics, available power, cadence and heart rate, plus recorded lap splits. |
+| `garmin_activity_history` | Up to 366 dates with automatic batching and pagination, totals, monthly and sport breakdowns, and standout activities. |
 | `garmin_sleep` | Daily sleep summaries for the requested dates. |
 | `garmin_hrv` | Daily heart rate variability summaries for the requested dates. |
 | `garmin_body_battery` | Daily Body Battery reports for the requested dates. |
 
 Wellness calls use an inclusive date range of up to 14 days. Activity calls
-return 10 records by default and omit route coordinates. Data availability
+return 10 records by default and omit route coordinates. History defaults to a compact summary and can include individual activities. Detail lookup reads the original FIT archive in memory when the detail payload omits recorded laps. Data availability
 depends on the device and what has synced to Garmin Connect.
 
 ## Run locally
 
 1. Extract this archive onto a computer you control that can reach
    `personal.connectapi.garmin.com`. Open a terminal in the extracted
-   `garmin-connector` folder and run `node --test server.test.mjs` to check the build.
+   `garmin-connector` folder and run `node --test server.test.mjs tools.test.mjs` to check the build.
 2. Create a Personal API key in [Garmin Connect](https://connect.garmin.com/).
    Follow [Garmin's key creation instructions](https://developer.garmin.com/gc-developer-program/personal/personal-faq/).
 3. Use a local secret manager to inject `GARMIN_PERSONAL_API_KEY` into the
@@ -56,7 +58,7 @@ archive, chat and version control. Restart the connector when rotating the key.
    then start its profile. Keep both processes running.
 3. On ChatGPT web, open **Plugins → + → Add custom MCP server**. Name the
    plugin **Garmin Personal**, choose **Tunnel**, select your tunnel and choose
-   **No authentication** for this private, single-user server. Review the four
+   **No authentication** for this private, single-user server. Review the six
    discovered tools. Keep the plugin accessible only to yourself. The tunnel
    controls access and the server has no separate user login. Do not publish
    the plugin to other workspace members or forward the loopback port publicly.
