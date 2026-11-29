@@ -1,15 +1,15 @@
 import { GarminError } from './garmin.mjs';
 import { readFitLaps } from './fit-laps.mjs';
+import { activityId, dateQuery, dates, personalTools } from './personal-api.mjs';
 
 const dayMs = 86_400_000;
 const pageSize = 25;
-const dates = {
-  start_date: { type: 'string', format: 'date', description: 'First Garmin calendar date, YYYY-MM-DD.' },
-  end_date: { type: 'string', format: 'date', description: 'Last Garmin calendar date, inclusive.' },
-};
+const activityType = { type: 'string', minLength: 1, maxLength: 80 };
 
 const activityProperties = {
   ...dates,
+  activity_type: activityType,
+  activity_sub_type: activityType,
   offset: { type: 'integer', minimum: 0, maximum: 10_000, description: 'Zero-based start position. Defaults to 0.' },
   limit: { type: 'integer', minimum: 1, maximum: 25, description: 'Activities per page. Defaults to 10.' },
 };
@@ -31,10 +31,10 @@ const tools = {
     maxDays: 90,
     path(args) {
       const query = new URLSearchParams({ start: args.offset ?? 0, limit: args.limit ?? 10 });
-      if (args.start_date) {
-        query.set('startDate', args.start_date);
-        query.set('endDate', args.end_date);
-      }
+      if (args.start_date) query.set('startDate', args.start_date);
+      if (args.end_date) query.set('endDate', args.end_date);
+      if (args.activity_type) query.set('activityType', args.activity_type);
+      if (args.activity_sub_type) query.set('activitySubType', args.activity_sub_type);
       return `/activitylist-service/activities/search/activities?${query}`;
     },
     select(data, args) {
@@ -46,7 +46,7 @@ const tools = {
   garmin_activity_details: {
     description: 'Read activity totals, available power, cadence and heart rate, and recorded lap splits. Units are metres, seconds, metres per second, watts and beats per minute unless indicated.',
     properties: {
-      activity_id: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+      activity_id: activityId,
       include_laps: { type: 'boolean', description: 'Read recorded FIT laps if Garmin detail omits them. Defaults to true.' },
     },
     required: ['activity_id'],
@@ -56,6 +56,8 @@ const tools = {
     description: 'Summarise up to 366 inclusive dates in one call, automatically splitting date ranges and paging results. Returns totals, monthly and sport breakdowns, and the five longest and hilliest activities.',
     properties: {
       ...dates,
+      activity_type: activityType,
+      activity_sub_type: activityType,
       include_activities: { type: 'boolean', description: 'Include individual activity summaries. Defaults to false.' },
     },
     required: Object.keys(dates),
@@ -72,13 +74,15 @@ const tools = {
   },
   garmin_body_battery: {
     description: 'Read daily Garmin Body Battery reports over up to 14 inclusive calendar dates.',
-    path: args => `/wellness-service/wellness/bodyBattery/reports/daily?${dateQuery(args)}`,
+    properties: { ...dates, chunks: { type: 'integer', minimum: 1, maximum: 1440, description: 'Intervals per day for intraday lows and highs.' } },
+    path(args) {
+      const query = dateQuery(args);
+      if (args.chunks !== undefined) query.set('chunks', args.chunks);
+      return `/wellness-service/wellness/bodyBattery/reports/daily?${query}`;
+    },
   },
+  ...personalTools,
 };
-
-function dateQuery(args) {
-  return new URLSearchParams({ startDate: args.start_date, endDate: args.end_date });
-}
 
 export const toolList = Object.entries(tools).map(([name, tool]) => ({
   name,
@@ -102,6 +106,19 @@ function dateMillis(value) {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value ? ms : NaN;
 }
 
+function validField(value, schema) {
+  switch (schema.type) {
+    case 'boolean': return typeof value === 'boolean';
+    case 'integer': return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
+    case 'string':
+      return typeof value === 'string' && (schema.format === 'date'
+        ? Number.isFinite(dateMillis(value))
+        : value.trim().length >= schema.minLength && value.length <= schema.maxLength);
+    case 'array': return Array.isArray(value) && value.length <= schema.maxItems && value.every(item => validField(item, schema.items));
+    default: return false;
+  }
+}
+
 function validate(tool, args) {
   if (!isObject(args)) return 'Arguments must be an object.';
   const properties = tool.properties ?? dates;
@@ -111,16 +128,10 @@ function validate(tool, args) {
   }
   for (const [field, schema] of Object.entries(properties)) {
     if (!Object.hasOwn(args, field)) continue;
-    const value = args[field];
-    if (schema.type === 'boolean' && typeof value !== 'boolean') return `${field} must be a boolean.`;
-    if (schema.type !== 'integer') continue;
-    if (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum) {
-      return `${field} must be an integer between ${schema.minimum} and ${schema.maximum}.`;
-    }
+    if (!validField(args[field], schema)) return `Invalid ${field}. Follow its input schema.`;
   }
   if (!Object.hasOwn(properties, 'start_date')) return;
-  const hasDate = Object.hasOwn(args, 'start_date') || Object.hasOwn(args, 'end_date');
-  if (!hasDate && tool.required?.length === 0) return;
+  if (!args.start_date || !args.end_date) return;
   const start = dateMillis(args.start_date);
   const end = dateMillis(args.end_date);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
@@ -134,7 +145,7 @@ export function errorResult(text) {
   return { isError: true, content: [{ type: 'text', text }] };
 }
 
-export async function callTool(client, params) {
+export async function callTool(client, params, context) {
   const name = params?.name;
   if (typeof name !== 'string' || !Object.hasOwn(tools, name)) return errorResult('Unknown Garmin tool.');
   const tool = tools[name];
@@ -144,7 +155,7 @@ export async function callTool(client, params) {
   try {
     let data;
     if (tool.run) {
-      data = await tool.run(client, args);
+      data = await tool.run(client, args, context);
     } else {
       const payload = await client.get(tool.path(args));
       data = tool.select ? tool.select(payload, args) : payload;
@@ -223,6 +234,8 @@ async function activityHistory(client, args) {
       start_date: new Date(first).toISOString().slice(0, 10),
       end_date: new Date(last).toISOString().slice(0, 10),
       limit: pageSize,
+      activity_type: args.activity_type,
+      activity_sub_type: args.activity_sub_type,
     };
     const seenInWindow = new Set();
     for (let offset = 0; ; offset += pageSize) {

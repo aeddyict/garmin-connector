@@ -12,7 +12,24 @@ later and has no third-party runtime dependencies.
 | `garmin_hrv` | Daily heart rate variability summaries for the requested dates. |
 | `garmin_body_battery` | Daily Body Battery reports for the requested dates. |
 
-Wellness calls use an inclusive date range of up to 14 days. Activity calls
+The remaining tools cover Garmin’s documented Personal API operations:
+
+| Area | Tools |
+| --- | --- |
+| Activities | `garmin_activity_types`, `garmin_activity_workouts`, `garmin_download_activity` |
+| Wellness | `garmin_steps`, `garmin_stress`, `garmin_hydration`, `garmin_daily_summaries`, `garmin_wellness_activities` |
+| Detailed readings | `garmin_sleep_detail`, `garmin_hrv_detail`, `garmin_heart_rate`, `garmin_heart_rate_zones`, `garmin_spo2` |
+| Fitness and weight | `garmin_fitness_age`, `garmin_vo2_max`, `garmin_weight`, `garmin_weight_measurements`, `garmin_weight_goals` |
+| Nutrition and profile | `garmin_nutrition`, `garmin_profile` |
+| Cycle data | `garmin_menstrual_cycle`, `garmin_menstrual_day` |
+
+Activity search and history accept Garmin’s activity type and subtype keys.
+The download tool provides a direct link. For a local installation, open the
+link on the machine running the server. The hosted edition requires an
+authenticated browser session. Original ZIPs and FIT parsing are limited to
+16 MiB. The connector does not automatically request any health records.
+
+The sleep, HRV and Body Battery summary calls use an inclusive date range of up to 14 days. Activity calls
 return 10 records by default and omit route coordinates. History defaults to a compact summary and can include individual activities. Detail lookup reads the original FIT archive in memory when the detail payload omits recorded laps. Data availability
 depends on the device and what has synced to Garmin Connect.
 
@@ -58,7 +75,7 @@ archive, chat and version control. Restart the connector when rotating the key.
    then start its profile. Keep both processes running.
 3. On ChatGPT web, open **Plugins → + → Add custom MCP server**. Name the
    plugin **Garmin Personal**, choose **Tunnel**, select your tunnel and choose
-   **No authentication** for this private, single-user server. Review the six
+   **No authentication** for this private, single-user server. Review the 28
    discovered tools. Keep the plugin accessible only to yourself. The tunnel
    controls access and the server has no separate user login. Do not publish
    the plugin to other workspace members or forward the loopback port publicly.

@@ -87,3 +87,56 @@ test('returns recorded lap metrics from FIT without exposing position data or th
   assert.deepEqual(data.summary, { activityName: "Test ride", averageHR: 145, averagePower: 200 });
   assert.deepEqual(data.laps, [{ lap: 1, distance: 5100, averageHR: 137, averageCadence: 88, averagePower: 196 }]);
 });
+
+test('every additional Personal API tool uses its documented Garmin endpoint', async () => {
+  const date = { calendar_date: '2026-11-21' };
+  const range = { start_date: '2026-11-20', end_date: '2026-11-21' };
+  const days = '/2026-11-20/2026-11-21';
+  const cases = {
+    garmin_activity_types: [{}, '/activity-service/activity/activityTypes/simple'],
+    garmin_activity_workouts: [{ activity_id: 42 }, '/activity-service/activity/42/workouts'],
+    garmin_steps: [range, '/usersummary-service/stats/steps/daily' + days],
+    garmin_stress: [range, '/usersummary-service/stats/stress/daily' + days],
+    garmin_hydration: [range, '/usersummary-service/stats/hydration/daily' + days],
+    garmin_daily_summaries: [range, '/usersummary-service/v2/dailysummaries?startDate=2026-11-20&endDate=2026-11-21'],
+    garmin_sleep_detail: [date, '/sleep-service/sleep/dailySleep?date=2026-11-21'],
+    garmin_hrv_detail: [date, '/hrv-service/hrv/2026-11-21'],
+    garmin_heart_rate: [date, '/wellness-service/wellness/dailyHeartRate?date=2026-11-21'],
+    garmin_heart_rate_zones: [{}, '/biometric-service/heartRateZones/v2'],
+    garmin_spo2: [date, '/wellness-service/wellness/daily/spo2acclimation/2026-11-21'],
+    garmin_fitness_age: [date, '/fitnessage-service/fitnessage/v2/2026-11-21'],
+    garmin_vo2_max: [{ ...range, sports: ['cycling', 'running'] }, '/metrics-service/metrics/maxmet/daily' + days + '?sport=cycling&sport=running'],
+    garmin_wellness_activities: [range, '/wellnessactivity-service/activity/summary/range' + days],
+    garmin_weight: [{ ...range, include_all: true }, '/weight-service/weight/range' + days + '?includeAll=true'],
+    garmin_weight_measurements: [range, '/weight-service/weight/all' + days],
+    garmin_weight_goals: [range, '/goal-service/goal/user/effective/weightgoal' + days],
+    garmin_nutrition: [date, '/nutrition-service/food/logs/2026-11-21'],
+    garmin_profile: [{}, '/userprofile-service/userprofile/settings'],
+    garmin_menstrual_cycle: [date, '/periodichealth-service/menstrualcycle/summary/2026-11-21'],
+    garmin_menstrual_day: [{ ...date, today_date: '2026-11-30' }, '/periodichealth-service/menstrualcycle/dayview/2026-11-21?todayDate=2026-11-30'],
+  };
+  for (const [name, [args, path]] of Object.entries(cases)) {
+    const client = { async get(actual) { assert.equal(actual, path); return { verified: true }; } };
+    assert.deepEqual(await invoke(client, name, args), { verified: true });
+  }
+});
+
+test('offers an original activity ZIP link without sending the file to the model', async () => {
+  const { downloadActivity } = await import('./downloads.mjs');
+  const client = { async get(path, binary) {
+    assert.equal(path, '/download-service/files/activity/42');
+    assert.equal(binary, true);
+    return fitZip();
+  } };
+  const result = await callTool(client, {
+    name: 'garmin_download_activity', arguments: { activity_id: 42 },
+  }, { downloadOrigin: 'https://private.example' });
+  assert.deepEqual(JSON.parse(result.content[0].text).data, {
+    activityId: 42, downloadUrl: 'https://private.example/downloads/42',
+  });
+  const response = await downloadActivity(client, '42');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.match(response.headers.get('content-disposition'), /attachment;.*42\.zip/);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), fitZip());
+});

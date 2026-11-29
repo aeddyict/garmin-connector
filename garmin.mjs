@@ -21,7 +21,7 @@ export function createGarminClient(apiKey, fetchRequest = (url, options) => fetc
     try {
       response = await fetchRequest(new URL(path, baseUrl), {
         method,
-        headers: { authorization, accept: method === 'POST' ? '*/*' : binary ? 'application/zip, application/octet-stream' : 'application/json' },
+        headers: { authorization, accept: method === 'POST' ? '*/*' : binary ? 'application/zip, application/x-zip-compressed, application/octet-stream' : 'application/json' },
         redirect: 'manual',
         signal: AbortSignal.timeout(15_000),
       });
@@ -54,7 +54,9 @@ export function createGarminClient(apiKey, fetchRequest = (url, options) => fetc
     try {
       if (method === 'POST') return await response.text();
       if (response.status === 204) return null;
-      return binary ? await readLimitedBytes(response.body) : await response.json();
+      if (binary) return await readLimitedBytes(response.body);
+      const text = await response.text();
+      return text.trim() ? JSON.parse(text) : null;
     } catch {
       throw new GarminError(0, 'Garmin returned an unreadable response.');
     }

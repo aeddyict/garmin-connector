@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createGarminClient } from './garmin.mjs';
 import { callTool, isObject, toolList } from './tools.mjs';
+import { downloadActivity, downloadRoute } from './downloads.mjs';
 
 const serverInfo = { name: 'garmin-personal', version: '1.0.0' };
 const legacyVersions = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -37,6 +38,13 @@ export function createMcpServer(client) {
     const allowedHosts = new Set([`127.0.0.1:${res.socket.localPort}`, `localhost:${res.socket.localPort}`]);
     if (req.headers.origin || !allowedHosts.has(req.headers.host)) {
       res.writeHead(403).end();
+      return;
+    }
+    const download = downloadRoute.exec(req.url);
+    if (download && req.method === 'GET') {
+      const file = await downloadActivity(client, download[1]);
+      res.writeHead(file.status, Object.fromEntries(file.headers));
+      res.end(Buffer.from(await file.arrayBuffer()));
       return;
     }
     if (req.url !== '/mcp') {
@@ -102,7 +110,7 @@ export function createMcpServer(client) {
         result = { tools: toolList };
         break;
       case 'tools/call':
-        result = await callTool(client, params);
+        result = await callTool(client, params, { downloadOrigin: `http://127.0.0.1:${res.socket.localPort}` });
         break;
       default:
         rpcError(200, id, -32601, 'Method not found.');
